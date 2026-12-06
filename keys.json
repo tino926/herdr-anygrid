@@ -1,0 +1,9 @@
+{
+  "layout:anygrid": {
+    "ctrl-shift-g": "anygrid-picker.dialog",
+    "ctrl-shift-d": "anygrid-picker.split-down",
+    "ctrl-shift-r": "anygrid-picker.split-right",
+    "ctrl-shift-x": "anygrid-picker.remove",
+    "ctrl-shift-m": "anygrid-picker.menu"
+  }
+}

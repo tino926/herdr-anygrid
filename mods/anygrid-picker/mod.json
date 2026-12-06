@@ -1,0 +1,60 @@
+{
+  "place": "none",
+  "title": "AnyGrid",
+  "palette": [
+    {
+      "title": "AnyGrid: Pick terminals",
+      "command": "anygrid-picker.dialog",
+      "group": "AnyGrid",
+      "words": "grid terminals picker anygrid"
+    },
+    {
+      "title": "AnyGrid: Switch focused cell",
+      "command": "anygrid-picker.menu",
+      "group": "AnyGrid",
+      "words": "grid swap cell terminal anygrid"
+    },
+    {
+      "title": "AnyGrid: Add new grid",
+      "command": "anygrid-picker.add-grid",
+      "group": "AnyGrid",
+      "words": "grid new add anygrid"
+    },
+    {
+      "title": "AnyGrid: Split cell down",
+      "command": "anygrid-picker.split-down",
+      "group": "AnyGrid",
+      "words": "grid split down horizontal anygrid"
+    },
+    {
+      "title": "AnyGrid: Split cell right",
+      "command": "anygrid-picker.split-right",
+      "group": "AnyGrid",
+      "words": "grid split right vertical anygrid"
+    },
+    {
+      "title": "AnyGrid: Close focused cell",
+      "command": "anygrid-picker.remove",
+      "group": "AnyGrid",
+      "words": "grid close remove cell anygrid"
+    },
+    {
+      "title": "AnyGrid: Previous terminal in cell",
+      "command": "anygrid-picker.back",
+      "group": "AnyGrid",
+      "words": "grid back history previous cell anygrid"
+    },
+    {
+      "title": "AnyGrid: Next terminal in cell",
+      "command": "anygrid-picker.forward",
+      "group": "AnyGrid",
+      "words": "grid forward history next cell anygrid"
+    },
+    {
+      "title": "AnyGrid: Toggle cell lock",
+      "command": "anygrid-picker.toggle-lock",
+      "group": "AnyGrid",
+      "words": "grid lock unlock pin protect cell anygrid"
+    }
+  ]
+}
