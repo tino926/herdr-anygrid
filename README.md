@@ -11,7 +11,7 @@ A custom layout and mod suite for [Herdr](https://herdr.dev) that lets you freel
 - **Cross-machine & cross-space grids**: Break single-machine/single-space tab split limits — place local and remote agents side by side in any nested horizontal/vertical layout.
 - **Single shared active-cell bar**: Keeps vertical space maximal with one 28px top bar (program icon, name, folder, git branch, status, split/zoom/close, `Files`/`Changes` toggles) and a crisp 2px per-cell top focus line.
 - **Click-sidebar-to-swap & Per-cell Lock (`🔒`/`🔓`)**: Clicking any agent in the left sidebar loads it straight into your focused unlocked cell (or focuses it if already visible). Lock anchor cells (`🔒`) to protect them — sidebar clicks automatically route to another unlocked cell, or fall back to single view only when every cell is locked.
-- **Per-cell Back/Forward history (`< >`)**: Every cell slot (including `THIS TAB`) remembers the terminals/agents it displayed; click `<` or `>` to flip that cell in place without leaving your grid.
+- **Per-cell Back/Forward history (`< >` & mouse side buttons)**: Every cell slot (including `THIS TAB`) remembers the terminals/agents it displayed; click `<` / `>` or press your mouse's Back/Forward side buttons anywhere in the window to flip the focused cell in place.
 - **Multiple switchable grids**: Create `g1`, `g2`, … from the sidebar (`+ NEW GRID`) and remove them on hover (`✕`).
 - **Herdr 0.1.20+ native integration**: `sheet-side` sidebar, `Settings › Look` layout options (`space_marks`, `sidebar_button`, `helpers`, `sheet_frame`), collapsible bare `Files`/`Changes` panels, `hover`/`active` accent dividers, and command palette shortcuts.
 

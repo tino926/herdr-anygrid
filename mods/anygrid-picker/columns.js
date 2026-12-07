@@ -80,9 +80,25 @@ const LAYOUT = () => `${appHome()}/layouts/${layoutName()}.json`;
 const STATE = () => `${appHome()}/layouts/.state/${layoutName()}.json`;
 
 // The grid child the stack shows, and the file's shape, kept in step by
-// syncChild(): the click state wins, then a file "active" field, then the
-// first child. Null until the first sync.
+// syncChild(): prefers Herdr's live in-memory layout() tree (zero disk I/O)
+// and falls back to reading the files only before the tree is ready.
 export async function syncChild() {
+  try {
+    const liveTree = layout();
+    const liveStack = findNode(liveTree, STACK);
+    if (liveStack) {
+      const s = store();
+      s.stackMode = true;
+      s.childId = liveStack.active ?? liveStack.children?.[0]?.id ?? null;
+      return s.childId;
+    }
+    if (findNode(liveTree, ROW)) {
+      const s = store();
+      s.stackMode = false;
+      s.childId = null;
+      return null;
+    }
+  } catch {}
   let active = null;
   try {
     const t = await readTextFile(STATE());
@@ -157,6 +173,14 @@ export async function restoreFromSingle() {
  *  cell's terminal id is compared too: a cell names its terminal ("t13"),
  *  while the focus reports the agent's address ("gpu3/t5"). */
 export async function childHasAgent(childId, agent, terminal) {
+  try {
+    const liveStack = findNode(layout(), STACK);
+    const liveChild = (liveStack?.children ?? []).find((c) => c.id === childId);
+    if (liveChild) {
+      return cellsOf(liveChild).some((s) =>
+        s.active || s.terminal === agent || (Boolean(terminal) && s.terminal === terminal));
+    }
+  } catch {}
   try {
     const text = await readTextFile(LAYOUT());
     if (!text) return false;
@@ -671,21 +695,29 @@ export async function rewrite() {
 }
 
 /** Converts any terminal cell in the shown grid whose terminal is no longer
- *  live into a clickable empty slot (preserving its size and remembering
- *  what was there). Returns false (no file write) when all cells are live. */
-export async function healDeadCells(liveAddresses) {
+ *  live into a clickable empty slot (preserving its id, size, and remembering
+ *  what was there). Remote terminals are only healed when their machine is
+ *  reported ready in readyMachines, preventing false clears on reconnect. */
+export async function healDeadCells(liveAddresses, readyMachines, localReady = true) {
   if (!liveAddresses || !liveAddresses.size) return false;
   return mutate((tree, row) => {
     let changedAny = false;
-    const nextEmpty = emptyIds(usedIds(tree));
+    const used = usedIds(tree);
     const walk = (n) => {
       if (!Array.isArray(n.children)) return;
       n.children = n.children.map((c) => {
         if (isCell(c)) {
           const sp = specOf(c);
           if (!sp.empty && !sp.active && sp.terminal && !liveAddresses.has(sp.terminal)) {
+            const slash = sp.terminal.indexOf("/");
+            if (slash > 0) {
+              if (readyMachines && !readyMachines.has(sp.terminal.slice(0, slash))) return c;
+            } else if (!localReady) {
+              return c;
+            }
             changedAny = true;
-            const replacement = cellNode({ empty: true, was: sp.terminal }, nextEmpty());
+            const keepId = c.id || nextCellId(row.id || "g", used);
+            const replacement = cellNode({ empty: true, was: sp.terminal }, keepId);
             if (c.size) replacement.size = JSON.parse(JSON.stringify(c.size));
             if (c.min != null) replacement.min = c.min;
             return replacement;

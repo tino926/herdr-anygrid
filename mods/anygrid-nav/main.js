@@ -122,9 +122,19 @@ export default class LayoutNav extends View {
   }
 
   // The stacked layout's grids (its stack's children, the "single" child
-  // excluded) and the shown child: the click state wins, then the file's
-  // "active" field, then the first child.
+  // excluded) and the shown child: prefers Herdr's live in-memory layout()
+  // tree (zero disk I/O), falling back to files only before the tree is ready.
   async syncStack() {
+    try {
+      const liveStack = find(layout(), STACK);
+      if (liveStack) {
+        const children = (liveStack.children ?? []).filter((c) => c.id !== SINGLE).map((c) => c.id);
+        this.children = children;
+        this.active = liveStack.active ?? children[0] ?? null;
+        this.origin = shared(COL_KEY) || null;
+        return;
+      }
+    } catch {}
     let active = null;
     try {
       const t = await readTextFile(`${appHome()}/layouts/.state/${GRID_LAYOUT}.json`);

@@ -21,7 +21,7 @@ Any pane, any machine, any space — one shared bar. A Herdr layout that lets yo
 
 - **Cross-machine cell composition**: Click `▾` or an empty slot to swap that cell in place to `THIS TAB` or any live terminal on any machine (`t2`, `gpu3/t5`, `server/t1`). Split any cell down or right (`ctrl-shift-d` / `ctrl-shift-r`) to build nested layouts.
 - **Click-sidebar-to-swap & Per-cell Lock**: Clicking an agent in the sidebar focuses it if already in the grid; otherwise swaps it into the focused unlocked cell (or an unlocked `THIS TAB` cell keeps following it). Locked cells (`🔒`, stored by stable cell ID in `localStorage` + `shared("anygrid.locks")`) are protected — sidebar clicks route to another unlocked cell, and only fall back to `single` (`← g1` restore chip) when every cell in the grid is locked.
-- **Per-cell Back/Forward history**: Each cell slot (keyed by unique cell ID, plus `single#0`, including `THIS TAB` cells) tracks up to 30 previous terminals in `localStorage`. Clicking `<` or `>` swaps only that cell in place, skipping exited terminals.
+- **Per-cell Back/Forward history**: Each cell slot (keyed by unique cell ID, plus `single#0`, including `THIS TAB` cells) tracks up to 30 previous terminals in `localStorage`. Clicking `<` / `>` or pressing the mouse's `back`/`forward` side buttons (`on_window_mouse_up`) swaps only the focused cell in place, skipping exited terminals.
 - **Dead cell self-healing**: When a terminal in a grid exits, its cell automatically converts to a clickable empty slot remembering `was <address>`.
 - **Power-friendly polling**: Background watchers throttle/pause when `window()?.visible === false` and exit immediately during `herdr-app check` (`checking()`).
 

@@ -26,7 +26,7 @@
 
 import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { theme, terminals, panes, spaces, home, window, layout, checking, run, openOverlay, nextCommand, focused, shared, setShared } from "herdr";
+import { theme, terminals, panes, spaces, machines, home, window, layout, checking, run, openOverlay, nextCommand, focused, shared, setShared } from "herdr";
 import {
   load, save, columns, changed, failure, keyOf, setLayout, layoutName,
   parkBackup, restorePreset, restoreFromSingle, collapseToSingle,
@@ -52,16 +52,17 @@ function folder(cwd) {
   return cwd === h ? "~" : cwd.startsWith(h + "/") ? "~" + cwd.slice(h.length) : cwd;
 }
 
-function paneOf(spec) {
+function paneOf(spec, allPanes) {
   if (!spec || spec.empty) return null;
+  const ps = allPanes ?? panes();
   if (spec.terminal) {
-    const list = panes().filter((p) => p.terminal === spec.terminal);
+    const list = ps.filter((p) => p.terminal === spec.terminal);
     return list.find((p) => p.focused) ?? list[0] ?? null;
   }
   if (spec.active) {
     const tab = spaces().find((s) => s.active)?.tabs?.find((t) => t.active);
     if (!tab) return null;
-    const list = panes().filter((p) => p.tab === tab.id);
+    const list = ps.filter((p) => p.tab === tab.id);
     return list.find((p) => p.focused) ?? list[0] ?? null;
   }
   return null;
@@ -102,6 +103,8 @@ export default class Strip {
     this.locks = this.loadLocks();
     this.navLockUntil = 0;
     this.swapLockUntil = 0;
+    this.lastSideNavAt = 0;
+    this.navigating = false;
     this.lastCellIdx = 0;
     if (checking()) return;
     cx.spawn(async (cx) => {
@@ -129,7 +132,9 @@ export default class Strip {
       // is still settling (no focus, then the tab's agent), and reading that
       // as a change would collapse the grid the moment the app opens.
       let last = null;
+      let lastSpace = null;
       let primed = false;
+      let spacePrimed = false;
       // While the single view is up: whether the focus has been outside the
       // parked grid since the view came up. Restore is a re-entry — the
       // focus leaving the grid and finding its way back to one of its cells
@@ -153,16 +158,35 @@ export default class Strip {
         await cx.sleep(tick);
         const f = focused();
         const cur = f?.agent ?? null;
-        const focusKey = `${f?.terminal ?? ""}|${cur ?? ""}|${f?.pane ?? ""}`;
-        const focusChanged = primed && cur !== last;
+        const curSpace = f?.space ?? null;
+        const focusKey = `${f?.terminal ?? ""}|${cur ?? ""}|${f?.pane ?? ""}|${curSpace ?? ""}`;
+        const agentChanged = primed && cur !== last;
+        const spaceChanged = spacePrimed && Boolean(curSpace) && curSpace !== lastSpace;
         last = cur;
         if (cur) primed = true;
-        if (focusKey !== lastFocusKey) {
+        if (curSpace) {
+          lastSpace = curSpace;
+          spacePrimed = true;
+        }
+        let selectedAddr = null;
+        if (agentChanged && cur) {
+          selectedAddr = cur;
+        } else if (spaceChanged && curSpace) {
+          const sp = spaces().find((s) => s.id === curSpace);
+          const tab = sp?.tabs?.find((t) => t.active) ?? sp?.tabs?.[0];
+          if (tab) {
+            const ps = panes().filter((p) => p.tab === tab.id);
+            const p = ps.find((x) => x.focused) ?? ps[0];
+            if (p?.terminal) selectedAddr = p.terminal;
+          }
+        }
+        const focusChanged = Boolean(selectedAddr);
+        const focusKeyChanged = focusKey !== lastFocusKey;
+        if (focusKeyChanged) {
           lastFocusKey = focusKey;
           cx.notify();
         }
-        // The file decides the mode and the shown child: a copy can be alive
-        // while the file changed under it.
+        // Sync shown child from live in-memory layout() (zero disk I/O).
         await syncChild();
         // A view switch (a grid row click, layout.select) changes the shown
         // child without a file write: refresh the cached cells so the menu
@@ -170,7 +194,8 @@ export default class Strip {
         const cid = activeChildId();
         const curNode = cid && cid !== SINGLE ? findNode(layout(), cid) : null;
         const cellsSig = curNode ? this.cellsSignature(curNode) : "";
-        if (cid !== lastChild || cellsSig !== lastCellsSig) {
+        const gridChanged = cid !== lastChild || cellsSig !== lastCellsSig;
+        if (gridChanged) {
           if (cid !== lastChild) this.lastCellIdx = 0;
           lastChild = cid;
           lastCellsSig = cellsSig;
@@ -192,8 +217,8 @@ export default class Strip {
             if (hitIdx >= 0) this.lastCellIdx = hitIdx;
           }
         }
-        // Record per-cell terminal history (each cell tracks its own previous/next terminals).
-        if (this.recordCells()) cx.notify();
+        // Record per-cell terminal history only when grid or focus actually changed.
+        if ((gridChanged || focusKeyChanged) && this.recordCells()) cx.notify();
         // While an explicit Back/Forward or sidebar swap is settling, keep watcher
         // baselines synced and do not trigger auto-collapse / auto-restore.
         if (Date.now() < this.navLockUntil || Date.now() < this.swapLockUntil) {
@@ -202,15 +227,26 @@ export default class Strip {
           continue;
         }
         // Auto-convert dead terminal cells in the shown grid into clickable
-        // empty slots once terminals() is populated.
+        // empty slots once terminals() is populated. Skip remote terminals
+        // whose machine is not yet ready (prevents false clears on reconnect).
         if (!inSingleView()) {
           const ts = terminals();
           if (ts.length > 0) {
             const list = columns() ?? [];
             const live = new Set(ts.map((t) => t.address).filter(Boolean));
-            const hasDead = list.some((s) => !s.empty && !s.active && s.terminal && !live.has(s.terminal));
+            const ms = machines() ?? [];
+            const readyMachines = new Set(
+              ms.filter((m) => m.name && m.layout === "ready").map((m) => m.name),
+            );
+            const localReady = ms.length === 0 || ms.some((m) => m.name === null && m.layout === "ready");
+            const hasDead = list.some((s) => {
+              if (s.empty || s.active || !s.terminal || live.has(s.terminal)) return false;
+              const slash = s.terminal.indexOf("/");
+              if (slash > 0) return readyMachines.has(s.terminal.slice(0, slash));
+              return localReady;
+            });
             if (hasDead) {
-              await healDeadCells(live);
+              await healDeadCells(live, readyMachines, localReady);
               cx.notify();
             }
           }
@@ -228,7 +264,7 @@ export default class Strip {
           }
           continue;
         }
-        if (!cur) {
+        if (!cur && !selectedAddr) {
           // The focus is off every agent (a shell pane, the bar, a popup):
           // that is outside the grid for the re-entry, and no reason to
           // collapse the view on its own.
@@ -244,15 +280,15 @@ export default class Strip {
             const id = activeChildId();
             if (id && id !== SINGLE) {
               const list = columns() ?? [];
-              const existingIdx = list.findIndex((s) =>
-                !s.empty && !s.active && (s.terminal === cur || (f?.terminal && s.terminal === f.terminal)));
+              const addr = selectedAddr;
+              const existingIdx = list.findIndex((s) => !s.empty && !s.active && s.terminal === addr);
               const activeIdx = list.findIndex((s) => s.active);
               const activeUnlocked = activeIdx >= 0 && !this.isCellLocked(this.slotKeyOf(id, list[activeIdx], activeIdx));
               if (existingIdx >= 0) {
                 this.lastCellIdx = existingIdx;
                 run("pane.focus", { terminal: list[existingIdx].terminal });
               } else if (activeUnlocked) {
-                // An unlocked THIS TAB cell already follows the clicked sidebar agent.
+                // An unlocked THIS TAB cell already follows the clicked sidebar agent/space.
                 this.lastCellIdx = activeIdx;
               } else {
                 const prefIdx = (this.lastCellIdx >= 0 && this.lastCellIdx < list.length)
@@ -268,7 +304,6 @@ export default class Strip {
                   }
                 }
                 if (targetIdx >= 0) {
-                  const addr = cur || f?.terminal;
                   if (addr) {
                     const slotKey = this.slotKeyOf(id, list[targetIdx], targetIdx);
                     this.recordCells();
@@ -560,7 +595,7 @@ export default class Strip {
   }
 
   recordCells() {
-    if (Date.now() < this.navLockUntil) return false;
+    if (Date.now() < this.navLockUntil || Date.now() < this.swapLockUntil) return false;
     if (!stackMode()) return false;
     const cid = activeChildId();
     if (!cid) return false;
@@ -622,19 +657,20 @@ export default class Strip {
     return this.slotKeyOf(cid, list[idx], idx);
   }
 
-  isEntryValid(entry, single) {
+  isEntryValid(entry, single, allPanes, allTerms) {
     if (!entry) return false;
+    const ts = allTerms ?? terminals();
     if (single || entry.active) {
-      const ps = panes();
+      const ps = allPanes ?? panes();
       if (ps.some((p) => (entry.terminal && p.terminal === entry.terminal) || (entry.pane && p.pane === entry.pane))) {
         return true;
       }
-      return Boolean(entry.terminal && terminals().some((t) => t.address === entry.terminal));
+      return Boolean(entry.terminal && ts.some((t) => t.address === entry.terminal));
     }
-    return Boolean(entry.terminal && terminals().some((t) => t.address === entry.terminal));
+    return Boolean(entry.terminal && ts.some((t) => t.address === entry.terminal));
   }
 
-  peekNav(dir) {
+  peekNav(dir, allPanes, allTerms) {
     const slotKey = this.activeSlotKey();
     if (!slotKey) return null;
     const slot = this.hist?.[slotKey];
@@ -642,60 +678,66 @@ export default class Strip {
     const single = slotKey === "single#0";
     let i = slot.index + dir;
     while (i >= 0 && i < slot.items.length) {
-      if (this.isEntryValid(slot.items[i], single)) return { slotKey, index: i, entry: slot.items[i] };
+      if (this.isEntryValid(slot.items[i], single, allPanes, allTerms)) return { slotKey, index: i, entry: slot.items[i] };
       i += dir;
     }
     return null;
   }
 
   async navigate(dir, cx) {
+    if (this.navigating) return false;
     const hit = this.peekNav(dir);
     if (!hit) return false;
-    const slot = this.hist[hit.slotKey];
-    this.navLockUntil = Date.now() + 1200;
-    const target = hit.entry;
-    if (hit.slotKey === "single#0") {
-      slot.index = hit.index;
-      this.saveHistory();
-      const p = panes().find((x) => (target.terminal && x.terminal === target.terminal) || (target.pane && x.pane === target.pane));
-      if (p) {
-        if (p.space) run("space.select", { id: p.space });
-        if (p.tab) run("tab.select", { id: p.tab });
-        run("pane.focus", { pane: p.pane });
-      } else if (target.terminal) {
-        run("pane.focus", { terminal: target.terminal });
+    this.navigating = true;
+    try {
+      const slot = this.hist[hit.slotKey];
+      this.navLockUntil = Date.now() + 1200;
+      const target = hit.entry;
+      if (hit.slotKey === "single#0") {
+        slot.index = hit.index;
+        this.saveHistory();
+        const p = panes().find((x) => (target.terminal && x.terminal === target.terminal) || (target.pane && x.pane === target.pane));
+        if (p) {
+          if (p.space) run("space.select", { id: p.space });
+          if (p.tab) run("tab.select", { id: p.tab });
+          run("pane.focus", { pane: p.pane });
+        } else if (target.terminal) {
+          run("pane.focus", { terminal: target.terminal });
+        }
+        return true;
       }
-      return true;
-    }
-    const list = (await load()) ?? [];
-    const idx = this.focusedCell(list);
-    if (idx < 0) return false;
-    if (target.active) {
-      if (!list[idx]?.active) {
-        const swapped = await swapCell(idx, { active: true });
-        if (!swapped) return false;
+      const list = (await load()) ?? [];
+      const idx = this.focusedCell(list);
+      if (idx < 0) return false;
+      if (target.active) {
+        if (!list[idx]?.active) {
+          const swapped = await swapCell(idx, { active: true });
+          if (!swapped) return false;
+          if (cx) await nap(cx, 250);
+        }
+        slot.index = hit.index;
+        this.saveHistory();
+        const p = panes().find((x) => (target.terminal && x.terminal === target.terminal) || (target.pane && x.pane === target.pane));
+        if (p) {
+          if (p.space) run("space.select", { id: p.space });
+          if (p.tab) run("tab.select", { id: p.tab });
+          run("pane.focus", { pane: p.pane });
+        } else if (target.terminal) {
+          run("pane.focus", { terminal: target.terminal });
+        }
+        return true;
+      }
+      const ok = await swapCell(idx, { terminal: target.terminal });
+      if (ok) {
+        slot.index = hit.index;
+        this.saveHistory();
         if (cx) await nap(cx, 250);
-      }
-      slot.index = hit.index;
-      this.saveHistory();
-      const p = panes().find((x) => (target.terminal && x.terminal === target.terminal) || (target.pane && x.pane === target.pane));
-      if (p) {
-        if (p.space) run("space.select", { id: p.space });
-        if (p.tab) run("tab.select", { id: p.tab });
-        run("pane.focus", { pane: p.pane });
-      } else if (target.terminal) {
         run("pane.focus", { terminal: target.terminal });
       }
-      return true;
+      return ok;
+    } finally {
+      this.navigating = false;
     }
-    const ok = await swapCell(idx, { terminal: target.terminal });
-    if (ok) {
-      slot.index = hit.index;
-      this.saveHistory();
-      if (cx) await nap(cx, 250);
-      run("pane.focus", { terminal: target.terminal });
-    }
-    return ok;
   }
 
   headButton(c, id, name, tip, onClick) {
@@ -715,11 +757,11 @@ export default class Strip {
       .child(svg(`mods/pane/${name}.svg`).size(14));
   }
 
-  sharedHeader(c) {
+  sharedHeader(c, allPanes, allTerms) {
     const list = columns() ?? [];
     const idx = this.focusedCell(list);
     const spec = idx >= 0 ? list[idx] : null;
-    const p = paneOf(spec);
+    const p = paneOf(spec, allPanes);
 
     if (!spec || spec.empty || !p) {
       const was = spec?.was ?? (!spec?.empty && spec?.terminal ? spec.terminal : null);
@@ -742,7 +784,8 @@ export default class Strip {
     const pic = icon(p.program, 14, c.dim);
     const st = p.status;
     const pane = p.pane;
-    const gone = !spec.active && !terminals().some((x) => x.address === spec.terminal);
+    const gone = !spec.active && !(allTerms ?? terminals()).some((x) => x.address === spec.terminal);
+    const focusCell = () => (spec.active ? run("pane.focus", { pane }) : run("pane.focus", { terminal: spec.terminal }));
 
     const cid = activeChildId();
     const slotKey = cid && cid !== SINGLE && idx >= 0 ? this.slotKeyOf(cid, spec, idx) : null;
@@ -758,7 +801,7 @@ export default class Strip {
       .items_center()
       .text_size(12)
       .cursor_pointer()
-      .on_click(() => run("pane.focus", { pane }))
+      .on_click(focusCell)
       .when(Boolean(pic), (el) => el.child(pic))
       .child(div().flex_none().truncate().max_w(260).font_medium().text_color(gone ? c.blocked : c.accent).child(name))
       .child(div().flex_1().min_w(0).truncate().text_color(c.dim).child(folder(p.cwd)))
@@ -813,23 +856,24 @@ export default class Strip {
           .child(svg(`mods/anygrid-picker/${locked ? "lock" : "unlock"}.svg`).size(13)),
       ))
       .child(this.headButton(c, `gh-d-${pane}`, "split-down", "Split this cell top and bottom (ctrl-shift-d)", () => {
-        run("pane.focus", { pane });
+        focusCell();
         run("anygrid-picker.split-down");
       }))
       .child(this.headButton(c, `gh-r-${pane}`, "split-right", "Split this cell left and right (ctrl-shift-r)", () => {
-        run("pane.focus", { pane });
+        focusCell();
         run("anygrid-picker.split-right");
       }))
       .child(this.headButton(c, `gh-z-${pane}`, p.zoomed ? "unzoom" : "zoom", "Zoom this cell", () => run("pane.zoom", { pane })))
       .child(this.headButton(c, `gh-x-${pane}`, "close", "Close this cell — its neighbour takes the space (ctrl-shift-x)", () => {
-        run("pane.focus", { pane });
+        focusCell();
         run("anygrid-picker.remove");
       }));
   }
 
-  singleHeader(c) {
+  singleHeader(c, allPanes) {
     const origin = originOf();
-    const p = paneOf({ active: true }) ?? panes().find((x) => x.focused) ?? panes()[0] ?? null;
+    const ps = allPanes ?? panes();
+    const p = paneOf({ active: true }, ps) ?? ps.find((x) => x.focused) ?? ps[0] ?? null;
     const name = p
       ? (p.name || ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell")
       : "Terminal";
@@ -927,8 +971,10 @@ export default class Strip {
     };
     const single = inSingleView();
     const stop = (_e, cx) => cx.stop_propagation();
-    const prevHit = stackMode() ? this.peekNav(-1) : null;
-    const nextHit = stackMode() ? this.peekNav(1) : null;
+    const allPanes = panes();
+    const allTerms = terminals();
+    const prevHit = stackMode() ? this.peekNav(-1, allPanes, allTerms) : null;
+    const nextHit = stackMode() ? this.peekNav(1, allPanes, allTerms) : null;
     const navBtn = (id, iconPath, hit, dir, emptyTip) => {
       const enabled = Boolean(hit);
       const tip = enabled ? `${dir < 0 ? "Previous" : "Next"} in this cell: ${hit.entry.label}` : emptyTip;
@@ -1001,9 +1047,21 @@ export default class Strip {
         .tooltip(tip)
         .child(iconEl);
 
+    const onSideNav = (dir) => (_e, cx) => {
+      if (!stackMode() || window()?.visible === false) return;
+      const now = Date.now();
+      if (now - (this.lastSideNavAt ?? 0) < 120) return;
+      this.lastSideNavAt = now;
+      cx.spawn(async (c2) => {
+        if (await this.navigate(dir, c2)) c2.notify();
+      });
+    };
+
     return h_flex()
       .id("grid-strip")
       .size_full()
+      .on_window_mouse_up("back", onSideNav(-1))
+      .on_window_mouse_up("forward", onSideNav(1))
       .pl(u(0))
       .pr(u(6))
       .gap(u(6))
@@ -1044,7 +1102,7 @@ export default class Strip {
             .child(navBtn("grid-nav-fwd", "mods/workspace-chrome/chevron-right.svg", nextHit, 1, "No next terminal in this cell")),
         )
         .child(div().flex_none().w(u(1)).h(u(14)).bg(c.border)))
-      .child(single ? this.singleHeader(c) : this.sharedHeader(c))
+      .child(single ? this.singleHeader(c, allPanes) : this.sharedHeader(c, allPanes, allTerms))
       .when(Boolean(err), (el) => el.child(div().flex_none().text_size(u(10)).text_color(c.blocked).child(err)))
       .when(Boolean(panel), (el) => el
         .child(div().flex_none().w(u(1)).h(u(14)).bg(c.border))
