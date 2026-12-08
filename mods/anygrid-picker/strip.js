@@ -158,7 +158,7 @@ export default class Strip {
         await cx.sleep(tick);
         const f = focused();
         const cur = f?.agent ?? null;
-        const curSpace = f?.space ?? null;
+        const curSpace = spaces().find((s) => s.active)?.id ?? f?.space ?? null;
         const focusKey = `${f?.terminal ?? ""}|${cur ?? ""}|${f?.pane ?? ""}|${curSpace ?? ""}`;
         const agentChanged = primed && cur !== last;
         const spaceChanged = spacePrimed && Boolean(curSpace) && curSpace !== lastSpace;
@@ -169,16 +169,23 @@ export default class Strip {
           spacePrimed = true;
         }
         let selectedAddr = null;
-        if (agentChanged && cur) {
-          selectedAddr = cur;
-        } else if (spaceChanged && curSpace) {
+        if (spaceChanged && curSpace) {
+          const allPanes = panes();
           const sp = spaces().find((s) => s.id === curSpace);
-          const tab = sp?.tabs?.find((t) => t.active) ?? sp?.tabs?.[0];
-          if (tab) {
-            const ps = panes().filter((p) => p.tab === tab.id);
-            const p = ps.find((x) => x.focused) ?? ps[0];
-            if (p?.terminal) selectedAddr = p.terminal;
+          const tabIds = new Set((sp?.tabs ?? []).map((t) => t.id));
+          const agentInSpace = Boolean(agentChanged && cur && allPanes.some((p) => p.terminal === cur && (p.space === curSpace || tabIds.has(p.tab))));
+          if (agentInSpace) {
+            selectedAddr = cur;
+          } else {
+            const tab = sp?.tabs?.find((t) => t.active) ?? sp?.tabs?.[0];
+            if (tab) {
+              const ps = allPanes.filter((p) => p.tab === tab.id);
+              const p = ps.find((x) => x.focused) ?? ps[0];
+              if (p?.terminal) selectedAddr = p.terminal;
+            }
           }
+        } else if (agentChanged && cur) {
+          selectedAddr = cur;
         }
         const focusChanged = Boolean(selectedAddr);
         const focusKeyChanged = focusKey !== lastFocusKey;
