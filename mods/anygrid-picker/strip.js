@@ -133,6 +133,9 @@ export default class Strip {
       // as a change would collapse the grid the moment the app opens.
       let last = null;
       let lastSpace = null;
+      let lastTerm = null;
+      let prevAgentSet = new Set();
+      let agentExitSuppressUntil = 0;
       let primed = false;
       let spacePrimed = false;
       // While the single view is up: whether the focus has been outside the
@@ -158,19 +161,37 @@ export default class Strip {
         await cx.sleep(tick);
         const f = focused();
         const cur = f?.agent ?? null;
+        const curTerm = f?.terminal ?? null;
         const curSpace = spaces().find((s) => s.active)?.id ?? f?.space ?? null;
-        const focusKey = `${f?.terminal ?? ""}|${cur ?? ""}|${f?.pane ?? ""}|${curSpace ?? ""}`;
+        const allPanes = panes();
+        if (allPanes.length > 0) {
+          const curAgentSet = new Set();
+          for (const p of allPanes) {
+            if (p.terminal && p.program?.agent) curAgentSet.add(p.terminal);
+          }
+          const focusedAgentExited =
+            (Boolean(last) && prevAgentSet.has(last) && !curAgentSet.has(last)) ||
+            (Boolean(lastTerm) && prevAgentSet.has(lastTerm) && !curAgentSet.has(lastTerm));
+          if (focusedAgentExited) {
+            // The focused agent just exited (returned to shell or closed):
+            // Herdr's fallback focus/agent change is not a sidebar click.
+            agentExitSuppressUntil = Date.now() + 1000;
+          }
+          prevAgentSet = curAgentSet;
+        }
+        const focusKey = `${curTerm ?? ""}|${cur ?? ""}|${f?.pane ?? ""}|${curSpace ?? ""}`;
         const agentChanged = primed && cur !== last;
         const spaceChanged = spacePrimed && Boolean(curSpace) && curSpace !== lastSpace;
         last = cur;
+        lastTerm = curTerm;
         if (cur) primed = true;
         if (curSpace) {
           lastSpace = curSpace;
           spacePrimed = true;
         }
+        const suppressExit = Date.now() < agentExitSuppressUntil;
         let selectedAddr = null;
-        if (spaceChanged && curSpace) {
-          const allPanes = panes();
+        if (!suppressExit && spaceChanged && curSpace) {
           const sp = spaces().find((s) => s.id === curSpace);
           const tabIds = new Set((sp?.tabs ?? []).map((t) => t.id));
           const agentInSpace = Boolean(agentChanged && cur && allPanes.some((p) => p.terminal === cur && (p.space === curSpace || tabIds.has(p.tab))));
@@ -184,7 +205,7 @@ export default class Strip {
               if (p?.terminal) selectedAddr = p.terminal;
             }
           }
-        } else if (agentChanged && cur) {
+        } else if (!suppressExit && agentChanged && cur) {
           selectedAddr = cur;
         }
         const focusChanged = Boolean(selectedAddr);
