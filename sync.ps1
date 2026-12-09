@@ -12,7 +12,7 @@ param(
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $LayoutName = "anygrid"
-$Mods = @("anygrid-picker", "anygrid-head", "anygrid-nav")
+$Mods = @("anygrid-picker", "anygrid-head", "anygrid-nav", "anygrid-agents")
 $SkipFiles = @("gpui-kit.d.ts", "herdr.d.ts", "jsconfig.json")
 
 function Copy-ModFiles {

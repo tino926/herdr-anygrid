@@ -95,8 +95,7 @@
               "id": "agents",
               "type": "block",
               "content": {
-                "mod": "sheet-side",
-                "props": { "part": "agents" }
+                "mod": "anygrid-agents"
               },
               "size": { "weight": 1.2 },
               "min": 90
