@@ -166,6 +166,12 @@ export default class AnyGridAgents extends View {
     this.writingPins = new Set();
     this.restoringPins = new Set();
     this.hovered = null;
+    this.lastOrderKey = "";
+    this.helperFolded = helperChoices();
+    try {
+      const rawPins = JSON.parse(localStorage.getItem("agents.pendingPins") ?? "[]");
+      this.storedPendingPins = Array.isArray(rawPins) ? rawPins : [];
+    } catch { this.storedPendingPins = []; }
     try { this.changed = JSON.parse(localStorage.getItem("agents.changed") ?? "{}"); }
     catch { this.changed = {}; }
     if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
@@ -178,11 +184,8 @@ export default class AnyGridAgents extends View {
   }
 
   restorePins(all) {
-    const stored = localStorage.getItem("agents.pendingPins");
-    if (!stored) return;
-    let pins;
-    try { pins = JSON.parse(stored); } catch { return; }
-    if (!Array.isArray(pins) || !pins.length) return;
+    const pins = this.storedPendingPins;
+    if (!pins || !pins.length) return;
 
     const live = new Map(all.filter(terminal => terminal.state === "live").map(terminal => [terminal.address, terminal]));
     const pending = pins.filter(address => {
@@ -198,7 +201,10 @@ export default class AnyGridAgents extends View {
       }
       return true;
     });
-    if (pending.length !== pins.length) localStorage.setItem("agents.pendingPins", JSON.stringify(pending));
+    if (pending.length !== pins.length) {
+      this.storedPendingPins = pending;
+      localStorage.setItem("agents.pendingPins", JSON.stringify(pending));
+    }
   }
 
   togglePin(agent, cx) {
@@ -270,7 +276,8 @@ export default class AnyGridAgents extends View {
   row(t, a, { label, detail }, members, now, mode, folded, forced) {
     const toggle = (_e, cx) => {
       cx.stop_propagation();
-      saveHelperChoices({ ...helperChoices(), [a.address]: !folded });
+      this.helperFolded = { ...this.helperFolded, [a.address]: !folded };
+      if (this.persist) saveHelperChoices(this.helperFolded);
       cx.notify();
     };
     const duration = age(now - (this.changed[a.address]?.at ?? now));
@@ -405,7 +412,12 @@ export default class AnyGridAgents extends View {
     const pinned = top.filter(item => item.agent.pinned);
     const rest = top.filter(item => !item.agent.pinned);
     const ordered = [...pinned, ...rest];
-    setAgentOrder(ordered.map(({ agent }) => agent.address));
+    const orderAddrs = ordered.map(({ agent }) => agent.address);
+    const orderKey = orderAddrs.join("\n");
+    if (orderKey !== this.lastOrderKey) {
+      this.lastOrderKey = orderKey;
+      setAgentOrder(orderAddrs);
+    }
 
     if (rail) {
       return ordered.map(({ agent: a }, i) => h_flex().flex_none().justify_center().child(
@@ -420,11 +432,12 @@ export default class AnyGridAgents extends View {
 
     const titles = labelsFor(ordered.map(({ agent }) => agent));
     const shown = focused()?.agent;
-    const choices = helperChoices();
+    const choices = this.helperFolded ?? {};
+    const defaultFolded = layoutOptions().helpers === "folded";
     const renderAgent = ({ agent: a }) => {
       const kids = helpers.get(a.address);
       const forced = kids.some(k => k.status === "blocked");
-      const folded = (choices[a.address] ?? layoutOptions().helpers === "folded") && !forced;
+      const folded = (choices[a.address] ?? defaultFolded) && !forced;
       const compactSub = mode === "grouped-status";
       return [
         this.row(t, a, titles.get(a.address), kids, now, mode, folded, forced),

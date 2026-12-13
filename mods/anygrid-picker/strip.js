@@ -255,9 +255,11 @@ export default class Strip {
           continue;
         }
         // Auto-convert dead terminal cells in the shown grid into clickable
-        // empty slots once terminals() is populated. Skip remote terminals
-        // whose machine is not yet ready (prevents false clears on reconnect).
-        if (!inSingleView()) {
+        // empty slots once terminals() is populated. Throttled to every 3s so
+        // terminals()/machines() FFI snapshots do not run on every 200ms tick.
+        const nowHeal = Date.now();
+        if (!inSingleView() && nowHeal - (this.lastHealCheck ?? 0) >= 3000) {
+          this.lastHealCheck = nowHeal;
           const ts = terminals();
           if (ts.length > 0) {
             const list = columns() ?? [];
