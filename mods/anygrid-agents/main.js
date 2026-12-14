@@ -18,6 +18,9 @@ const sidebarWidthKey = (name = shared("layout")) => JSON.stringify(["sidebar.wi
 
 const MODE_KEY = "anygrid.agents.mode";
 const SESSION_FIRST_KEY = "anygrid.agents.sessionFirst";
+const SHOW_SECONDARY_KEY = "anygrid.agents.showSecondary";
+const SHOW_MACHINE_KEY = "anygrid.agents.showMachine";
+const SHOW_AGE_KEY = "anygrid.agents.showAge";
 
 const MODES = [
   { id: "flat-status", label: "Flat (by status)", icon: "clock" },
@@ -37,6 +40,18 @@ function viewMode() {
 
 function isSessionFirst() {
   return shared(SESSION_FIRST_KEY) !== false;
+}
+
+function showSecondary() {
+  return shared(SHOW_SECONDARY_KEY) === true;
+}
+
+function showMachine() {
+  return shared(SHOW_MACHINE_KEY) === true;
+}
+
+function showAge() {
+  return shared(SHOW_AGE_KEY) === true;
 }
 
 function findNode(node, id) {
@@ -288,6 +303,9 @@ export default class AnyGridAgents extends View {
     const compactMark = mode === "grouped-status" && !a.pinned;
     const full = !bySpace || a.pinned;
     const sessFirst = isSessionFirst();
+    const withSecondary = showSecondary();
+    const withMachine = showMachine();
+    const withAge = showAge();
     const fallback = /^\d+$/.test(label) ? a.program?.name || label : label;
 
     let primary;
@@ -295,10 +313,10 @@ export default class AnyGridAgents extends View {
     if (full) {
       if (sessFirst) {
         primary = detail || a.space_name || fallback;
-        if (detail && a.space_name && a.space_name !== detail) secondary = a.space_name;
+        if (withSecondary && detail && a.space_name && a.space_name !== detail) secondary = a.space_name;
       } else {
         primary = a.space_name || fallback;
-        if (detail && detail !== primary) secondary = detail;
+        if (withSecondary && detail && detail !== primary) secondary = detail;
       }
     } else {
       primary = detail ?? fallback;
@@ -307,7 +325,7 @@ export default class AnyGridAgents extends View {
     const helperStatus = members.reduce((top, kid) => urgency(kid.status) > urgency(top) ? kid.status : top, null);
     const tipParts = sessFirst ? [detail, a.space_name, machine] : [a.space_name, detail, machine];
 
-    return h_flex().id(`agent-${a.address}`).h(30).px(8).gap(7).rounded(7).flex_none().items_center()
+    return h_flex().id(`agent-${a.address}`).h(30).px(6).gap(5).rounded(7).flex_none().items_center()
       .when(a.focused, el => el.bg(t.selected))
       .hover(s => s.bg(t.hover)).cursor_pointer()
       .tooltip(tipParts.filter(Boolean).join(" · "))
@@ -319,11 +337,11 @@ export default class AnyGridAgents extends View {
       .on_click(() => run("pane.focus", { pane: a.pane }))
       .when(Boolean(pic), el => el.child(div().id(`agent-icon-${a.address}`).flex_none().child(pic)
         .when(members.length > 0 && !forced, elIcon => elIcon.on_click(toggle))))
-      .child(h_flex().flex_1().min_w(0).items_center().gap(5)
-        .child(div().min_w(0).max_w(secondary ? (sessFirst ? 165 : 112) : 220).truncate()
+      .child(h_flex().flex_1().min_w(0).items_center().gap(4)
+        .child(div().min_w(0).when(!secondary, el => el.flex_1()).when(Boolean(secondary), el => el.max_w(sessFirst ? 150 : 108)).truncate()
           .text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(primary))
         .when(Boolean(secondary), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`· ${secondary}`))))
-      .when(Boolean(machine), el => el.child(div().flex_none().text_size(10).text_color(t.dim).child(machine)))
+      .when(withMachine && Boolean(machine), el => el.child(div().flex_none().text_size(10).text_color(t.dim).child(machine)))
       .when(members.length > 0, el => el.child(h_flex().id(`helper-fold-${a.address}`).gap(2).flex_none().items_center()
         .text_size(11.5).text_color(folded ? t[helperStatus] ?? t.dim : t.dim)
         .when(!forced, btn => btn.h(18).px(3).rounded(4).cursor_pointer()
@@ -342,7 +360,7 @@ export default class AnyGridAgents extends View {
           .child(svg(`mods/workspace-chrome/${a.pinned ? "pin-off" : "pin"}.svg`).size(13))))
       .when(this.hovered !== a.address && isFlat && a.pinned, el => el.child(
         div().flex_none().text_color(t.dim).opacity(0.75).child(svg("mods/workspace-chrome/pin.svg").size(11))))
-      .when(this.hovered !== a.address, el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(duration)))
+      .when(withAge && this.hovered !== a.address, el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(duration)))
       .child(mark(t, a.status, compactMark));
   }
 
@@ -495,6 +513,16 @@ export default class AnyGridAgents extends View {
   sortMenu(t) {
     const mode = viewMode();
     const sessFirst = isSessionFirst();
+    const withSecondary = showSecondary();
+    const withMachine = showMachine();
+    const withAge = showAge();
+    const toggleRow = (id, label, checked, onClick) => h_flex()
+      .id(id).h(30).px(8).gap(9).rounded(7).items_center().cursor_pointer()
+      .text_color(t.foreground).hover(el => el.bg(t.hover))
+      .on_click(onClick)
+      .child(div().flex_1().child(label))
+      .when(checked, el => el.child(icon("check", 14).text_color(t.foreground)));
+
     return v_flex().w_full().p(5).bg(t.popover).text_size(12.8)
       .child(div().px(8).pt(4).pb(6).text_size(11).text_color(t.dim).child("Agents view"))
       .children(MODES.map(m => h_flex()
@@ -509,14 +537,10 @@ export default class AnyGridAgents extends View {
         .when(m.id === mode, el => el.child(icon("check", 14).text_color(t.foreground)))))
       .child(div().h(1).mx(8).my(4).bg(t.border))
       .child(div().px(8).pt(2).pb(4).text_size(11).text_color(t.dim).child("Display"))
-      .child(h_flex()
-        .id("toggle-session-first").h(30).px(8).gap(9).rounded(7).items_center().cursor_pointer()
-        .text_color(t.foreground).hover(el => el.bg(t.hover))
-        .on_click(() => {
-          setShared(SESSION_FIRST_KEY, !sessFirst);
-        })
-        .child(div().flex_1().child("Session name first"))
-        .when(sessFirst, el => el.child(icon("check", 14).text_color(t.foreground))));
+      .child(toggleRow("toggle-session-first", "Session name first", sessFirst, () => setShared(SESSION_FIRST_KEY, !sessFirst)))
+      .child(toggleRow("toggle-secondary", "Show secondary name", withSecondary, () => setShared(SHOW_SECONDARY_KEY, !withSecondary)))
+      .child(toggleRow("toggle-machine", "Show machine", withMachine, () => setShared(SHOW_MACHINE_KEY, !withMachine)))
+      .child(toggleRow("toggle-age", "Show age", withAge, () => setShared(SHOW_AGE_KEY, !withAge)));
   }
 
   agentsTitle(t, mode) {
@@ -545,7 +569,7 @@ export default class AnyGridAgents extends View {
         mod: "anygrid-agents",
         kind: "popup",
         width: 224,
-        height: 220,
+        height: 312,
         props: { sortMenu: true },
       }))
       .child(icon(current.icon, 15));
@@ -562,7 +586,7 @@ export default class AnyGridAgents extends View {
           .tooltip("Older versions and agents inside tmux may not report it.")
           .child("Agents show up here once they report their status.")
       ))
-      .child(v_flex().id("anygrid-agents-list").flex_1().min_h(0).px(narrow ? 0 : 8)
+      .child(v_flex().id("anygrid-agents-list").flex_1().min_h(0).px(narrow ? 0 : 4)
         .overflow_y_scrollbar().mode("hover").children(this.rows(t, narrow, mode)))
       .when(narrow, el => el.child(
         h_flex().h(28).flex_none().items_center().justify_center()
