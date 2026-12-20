@@ -448,7 +448,7 @@ function cellNode(spec, explicitId) {
   const term = spec.active
     ? { id: `${id}-term`, type: "block", size: SIZE, content: { tab: "active" } }
     : { id: `${id}-term`, type: "block", size: SIZE, content: { terminal: spec.terminal } };
-  return { id, type: "column", size: SIZE, min: MIN, children: [line, term] };
+  return { id, type: "column", size: SIZE, min: MIN, resizable: false, children: [line, term] };
 }
 
 // Numbered ids for empty slots, skipping ids the tree already uses.
@@ -512,7 +512,13 @@ async function mergeStateSizes(tree) {
   for (const [id, st] of Object.entries(nodes)) {
     if (!st || typeof st !== "object" || !("size" in st)) continue;
     const node = findNode(tree, id);
-    if (node) node.size = JSON.parse(JSON.stringify(st.size));
+    if (!node) continue;
+    // Never overwrite a 2px focus accent line's size with a dragged state size.
+    if (node.type === "block" && node.content?.mod === "anygrid-head" && node.content?.props?.line) {
+      node.size = { px: 2 };
+      continue;
+    }
+    node.size = JSON.parse(JSON.stringify(st.size));
   }
 }
 
