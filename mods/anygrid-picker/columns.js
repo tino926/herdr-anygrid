@@ -739,6 +739,70 @@ export async function healDeadCells(liveAddresses, readyMachines, localReady = t
   });
 }
 
+// --- the grid stack's keyboard navigation ----------------------------------
+
+const LAST_GRID_KEY = "anygrid.last-grid";
+
+// The live stack node (Herdr's in-memory tree), or null before it is ready.
+function liveStack() {
+  try {
+    return findNode(layout(), STACK);
+  } catch {
+    return null;
+  }
+}
+
+/** The grid ids in sidebar order, the "single" collapse view excluded. */
+export function gridIds() {
+  return (liveStack()?.children ?? []).map((c) => String(c?.id ?? "")).filter((id) => id && id !== SINGLE);
+}
+
+// Which stack child shows now: the live tree first, the synced store second.
+function shownGridId() {
+  const stack = liveStack();
+  const id = stack?.active ?? stack?.children?.[0]?.id ?? activeChildId();
+  return id == null ? null : String(id);
+}
+
+/** Shows one grid of the stack. Silent no-op when the grid is missing, when
+ *  it is the one already up, or for the single view. Leaving the single view
+ *  clears the parked origin like a sidebar row click, and the grid is
+ *  remembered as the last one shown for the narrow rail. */
+export function showGrid(id) {
+  if (!id || id === SINGLE) return false;
+  const ids = gridIds();
+  if (!ids.includes(id)) return false;
+  const cur = shownGridId();
+  if (cur === id) return false;
+  if (cur === SINGLE) setShared(COL_KEY, null);
+  try {
+    localStorage.setItem(LAST_GRID_KEY, id);
+  } catch {}
+  run("layout.select", { stack: STACK, child: id });
+  setStripVisible(true);
+  return true;
+}
+
+/** Shows the grid at 1-based position n in the sidebar order. */
+export function showGridAt(n) {
+  const i = Number(n);
+  if (!Number.isInteger(i) || i < 1) return false;
+  return showGrid(gridIds()[i - 1]);
+}
+
+/** Shows the next (+1) or previous (-1) grid, wrapping. From the single view
+ *  the step starts at the grid it came from. */
+export function stepGrid(dir) {
+  const ids = gridIds();
+  if (!ids.length) return false;
+  const cur = shownGridId();
+  const base = cur === SINGLE ? originOf() : cur;
+  let at = ids.indexOf(base ?? "");
+  if (at < 0) at = dir > 0 ? -1 : 0;
+  const next = ids[((at + dir) % ids.length + ids.length) % ids.length];
+  return showGrid(next);
+}
+
 /** Adds a new grid to the stack — one empty slot to fill in — and shows it.
  *  The file is written without an "active" field, so the switch is the click
  *  state's, and no other grid's view is touched. */

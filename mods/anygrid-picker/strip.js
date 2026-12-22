@@ -26,13 +26,14 @@
 
 import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { theme, terminals, panes, spaces, machines, home, window, layout, checking, run, openOverlay, nextCommand, focused, shared, setShared } from "herdr";
+import { theme, terminals, panes, spaces, machines, home, window, layout, layouts, checking, run, openOverlay, nextCommand, focused, shared, setShared } from "herdr";
 import {
   load, save, columns, changed, failure, keyOf, setLayout, layoutName,
   parkBackup, restorePreset, restoreFromSingle, collapseToSingle,
   childHasAgent, setStripVisible, splitCell, removeCell, swapCell, rewrite,
   healDeadCells, addGrid, removeGrid, syncChild, stackMode, inSingleView,
   activeChildId, originOf, storeError, SINGLE,
+  showGridAt, stepGrid,
 } from "./columns.js";
 
 const HIST_KEY = "anygrid.cell.history";
@@ -40,6 +41,7 @@ const HIST_MAX = 30;
 const LOCK_KEY = "anygrid.cell.locks";
 const LOCK_SHARED = "anygrid.locks";
 const STACK = "grids";
+const HOME_KEY = "anygrid.home";
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -84,6 +86,28 @@ function openPicker() {
 
 function openCellMenu(i) {
   openOverlay({ mod: "anygrid-picker", kind: "dialog", props: { role: "menu", index: i }, width: 560, height: 440 });
+}
+
+// The layout the home command returns to: the remembered home (anygrid.home),
+// else the default "main" — never this layout, and only one that exists.
+function homeLayoutName() {
+  let stored = null;
+  try {
+    stored = localStorage.getItem(HOME_KEY);
+  } catch {}
+  let names = [];
+  try {
+    names = layouts() ?? [];
+  } catch {}
+  const self = layoutName();
+  const usable = (n) => Boolean(n) && n !== self && (names.length === 0 || names.includes(n));
+  if (usable(stored)) return stored;
+  if (names.includes("main") && "main" !== self) return "main";
+  return names.find((n) => n !== self) ?? "main";
+}
+
+function goHome() {
+  run("layout.switch", { name: homeLayoutName() });
 }
 
 // A pause for the layout to settle after a view switch (layout.select lands,
@@ -436,6 +460,12 @@ export default class Strip {
         await nap(cx, 900);
       }
     }
+    // Grid switching: the stack's order (single excluded), handled by the
+    // live tree (showGrid clears a parked single view itself).
+    if (name === "grid-next") return stepGrid(1);
+    if (name === "grid-prev") return stepGrid(-1);
+    if (typeof name === "string" && name.startsWith("grid:")) return showGridAt(name.slice("grid:".length));
+    if (name === "home") return goHome();
     // Read the file, not the store: a command can arrive while this copy is
     // reloading, and the file is the one truth about what is shown.
     const list = (await load()) ?? [];

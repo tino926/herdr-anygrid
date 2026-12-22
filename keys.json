@@ -1,5 +1,16 @@
 {
   "layout:anygrid": {
+    "ctrl-1": "anygrid-picker.grid:1",
+    "ctrl-2": "anygrid-picker.grid:2",
+    "ctrl-3": "anygrid-picker.grid:3",
+    "ctrl-4": "anygrid-picker.grid:4",
+    "ctrl-5": "anygrid-picker.grid:5",
+    "ctrl-6": "anygrid-picker.grid:6",
+    "ctrl-7": "anygrid-picker.grid:7",
+    "ctrl-8": "anygrid-picker.grid:8",
+    "ctrl-9": "anygrid-picker.grid:9",
+    "ctrl-tab": "anygrid-picker.grid-next",
+    "ctrl-shift-tab": "anygrid-picker.grid-prev",
     "ctrl-shift-g": "anygrid-picker.dialog",
     "ctrl-shift-d": "anygrid-picker.split-down",
     "ctrl-shift-r": "anygrid-picker.split-right",

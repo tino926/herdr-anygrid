@@ -55,6 +55,24 @@
       "command": "anygrid-picker.toggle-lock",
       "group": "AnyGrid",
       "words": "grid lock unlock pin protect cell anygrid"
+    },
+    {
+      "title": "AnyGrid: Next grid",
+      "command": "anygrid-picker.grid-next",
+      "group": "AnyGrid",
+      "words": "grid next switch cycle anygrid"
+    },
+    {
+      "title": "AnyGrid: Previous grid",
+      "command": "anygrid-picker.grid-prev",
+      "group": "AnyGrid",
+      "words": "grid previous prev switch cycle anygrid"
+    },
+    {
+      "title": "AnyGrid: Back to main",
+      "command": "anygrid-picker.home",
+      "group": "AnyGrid",
+      "words": "grid home main layout switch leave exit anygrid"
     }
   ]
 }
